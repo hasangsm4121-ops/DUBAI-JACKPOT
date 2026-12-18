@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dubai Jackpot - Admin</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; padding: 16px 10px; min-height: 100vh; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; max-width: 480px; margin: 12px auto; }
+    h2 { color: #38bdf8; font-size: 18px; text-align: center; margin-bottom: 12px; }
+    label { display: block; font-size: 12px; color: #cbd5e1; margin-top: 10px; margin-bottom: 4px; }
+    input { width: 100%; padding: 10px; background: #0f172a; color: #38bdf8; border: 1px solid #334155; border-radius: 6px; font-size: 14px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn { width: 100%; background: #0284c7; color: #fff; border: none; padding: 12px; font-size: 15px; font-weight: 700; border-radius: 8px; margin-top: 14px; cursor: pointer; }
+    .btn-cancel { background: #64748b; margin-top: 8px; }
+    .status { font-size: 12px; padding: 10px; border-radius: 8px; background: #0f172a; border: 1px solid #334155; color: #86efac; }
+    .status.err { color: #fca5a5; border-color: #ef4444; }
+    .item { background: #0f172a; border-left: 4px solid #38bdf8; padding: 10px; border-radius: 6px; margin-top: 10px; font-size: 13px; }
+    .btns { display: flex; gap: 8px; margin-top: 8px; }
+    .sm { padding: 6px 10px; font-size: 11px; font-weight: 700; border: none; border-radius: 4px; cursor: pointer; }
+    .edit { background: #eab308; color: #000; }
+    .del { background: #ef4444; color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="card" style="padding:10px;">
+    <div id="status" class="status">Connecting...</div>
+  </div>
+
+  <div class="card">
+    <h2 id="form-title">PUBLISH DRAW RESULT</h2>
+    <input type="hidden" id="edit-id">
+
+    <label>Draw Title</label>
+    <input type="text" id="admin-title" value="Dubai Jackpot Daily Draw">
+
+    <div class="grid-2">
+      <div>
+        <label>Draw Date</label>
+        <input type="date" id="admin-date">
+      </div>
+      <div>
+        <label>Shift</label>
+        <input type="text" id="admin-shift" value="03:30 PM Draw" readonly>
+      </div>
+    </div>
+
+    <label>Special Prize (6 Digits)</label>
+    <input type="text" id="admin-special" maxlength="6" inputmode="numeric" placeholder="e.g. 583920">
+
+    <label>2nd Prizes (comma separated)</label>
+    <input type="text" id="admin-p2nd" inputmode="numeric" placeholder="806626, 713900">
+
+    <label>3rd Prizes (comma separated)</label>
+    <input type="text" id="admin-p3rd" inputmode="numeric" placeholder="507383, 967840">
+
+    <button class="btn" id="btn-publish" type="button" onclick="saveDraw()">Publish Live Result</button>
+    <button class="btn btn-cancel" id="btn-cancel" type="button" style="display:none;" onclick="resetForm()">Cancel Edit</button>
+  </div>
+
+  <div class="card">
+    <h2>PUBLISHED DRAWS HISTORY</h2>
+    <div id="history">Loading history...</div>
+  </div>
+
+  <script>
+    const DB_URL = "https://dubai-jackpot-default-rtdb.firebaseio.com";
+    let drawsCache = {};
+
+    function setStatus(msg, isErr = false) {
+      const el = document.getElementById('status');
+      el.textContent = msg;
+      el.className = isErr ? 'status err' : 'status';
+    }
+
+    function todayLocal() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    async function loadHistory() {
+      try {
+        const res = await fetch(DB_URL + '/draws.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        drawsCache = (await res.json()) || {};
+        renderHistory();
+        setStatus('Connected (' + Object.keys(drawsCache).length + ' draws)');
+      } catch (e) {
+        setStatus('Error: ' + e.message, true);
+        document.getElementById('history').textContent = 'Could not load history.';
+      }
+    }
+
+    function renderHistory() {
+      const box = document.getElementById('history');
+      const keys = Object.keys(drawsCache);
+      if (!keys.length) {
+        box.textContent = 'No published draws found.';
+        return;
+      }
+      const list = keys.map(id => ({ id, ...(drawsCache[id] || {}) }))
+        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+      box.innerHTML = list.map(d => (
+        '<div class="item">' +
+          '<div><strong>' + (d.title || 'Dubai Jackpot Daily Draw') + '</strong></div>' +
+          '<div>Date: ' + (d.date || '-') + ' | Special: ' + (d.special || '000000') + '</div>' +
+          '<div class="btns">' +
+            '<button class="sm edit" type="button" onclick="editDraw(\'' + d.id + '\')">Edit</button>' +
+            '<button class="sm del" type="button" onclick="deleteDraw(\'' + d.id + '\')">Delete</button>' +
+          '</div>' +
+        '</div>'
+      )).join('');
+    }
+
+    async function saveDraw() {
+      const editId = document.getElementById('edit-id').value;
+      const title = document.getElementById('admin-title').value.trim() || 'Dubai Jackpot Daily Draw';
+      const date = document.getElementById('admin-date').value;
+      const shift = '03:30 PM Draw';
+      const special = document.getElementById('admin-special').value.replace(/\D/g, '').trim();
+      const p2nd = document.getElementById('admin-p2nd').value.split(',').map(s => s.trim()).filter(Boolean);
+      const p3rd = document.getElementById('admin-p3rd').value.split(',').map(s => s.trim()).filter(Boolean);
+
+      if (!date) return alert('Select a date.');
+      if (special.length !== 6) return alert('Enter exact 6-digit Special Prize.');
+
+      const btn = document.getElementById('btn-publish');
+      btn.disabled = true;
+      btn.textContent = 'Publishing...';
+
+      try {
+        const payload = { title, date, shift, special, p2nd, p3rd };
+        const url = editId ? (DB_URL + '/draws/' + editId + '.json') : (DB_URL + '/draws.json');
+        const method = editId ? 'PUT' : 'POST';
+        const res = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        alert(editId ? 'Updated!' : 'Published!');
+        resetForm();
+        await loadHistory();
+      } catch (e) {
+        alert('Publish failed: ' + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Publish Live Result';
+      }
+    }
+
+    function editDraw(id) {
+      const d = drawsCache[id];
+      if (!d) return;
+      document.getElementById('edit-id').value = id;
+      document.getElementById('admin-title').value = d.title || 'Dubai Jackpot Daily Draw';
+      document.getElementById('admin-date').value = d.date || todayLocal();
+      document.getElementById('admin-special').value = d.special || '';
+      document.getElementById('admin-p2nd').value = Array.isArray(d.p2nd) ? d.p2nd.join(', ') : '';
+      document.getElementById('admin-p3rd').value = Array.isArray(d.p3rd) ? d.p3rd.join(', ') : '';
+      document.getElementById('form-title').textContent = 'EDIT DRAW DATA';
+      document.getElementById('btn-cancel').style.display = 'block';
+    }
+
+    async function deleteDraw(id) {
+      if (!confirm('Delete this draw?')) return;
+      const res = await fetch(DB_URL + '/draws/' + id + '.json', { method: 'DELETE' });
+      if (res.ok) await loadHistory();
+    }
+
+    function resetForm() {
+      document.getElementById('edit-id').value = '';
+      document.getElementById('admin-title').value = 'Dubai Jackpot Daily Draw';
+      document.getElementById('admin-special').value = '';
+      document.getElementById('admin-p2nd').value = '';
+      document.getElementById('admin-p3rd').value = '';
+      document.getElementById('form-title').textContent = 'PUBLISH DRAW RESULT';
+      document.getElementById('btn-cancel').style.display = 'none';
+    }
+
+    document.getElementById('admin-date').value = todayLocal();
+    loadHistory();
+  </script>
+</body>
+</html>

@@ -457,7 +457,7 @@
 
       activeBall.classList.remove("done");
       activeBall.textContent = "•";
-      statusEl.textContent = delayMs > 0 ? "Live draw starting in 3s..." : "Drawing Ball 1 of 6...";
+      statusEl.textContent = delayMs > 0 ? "Live draw starting in 10s..." : "Drawing Ball 1 of 6...";
 
       const begin = () => {
         let idx = 0;
@@ -587,7 +587,7 @@
         if (forceReplay || key !== lastDrawKey) {
           const isNewPublish = lastDrawKey !== "" && key !== lastDrawKey;
           lastDrawKey = key;
-          applyDrawToStage(latest, isNewPublish ? 3000 : 0);
+          applyDrawToStage(latest, isNewPublish ? 10000 : 0);
         }
       } catch (e) {
         syncEl.textContent = "Sync error: " + e.message;
